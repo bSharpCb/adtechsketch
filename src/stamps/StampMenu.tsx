@@ -5,6 +5,7 @@ import {
   STAMP_CATEGORIES, STAMP_GROUPS, COLOR_HEX,
   type Partner, type StampCategory, type StampGroup,
 } from './categories'
+import { createSlideFrame } from './SlideFrameShape'
 
 type RenderItem =
   | { kind: 'category'; cat: StampCategory }
@@ -156,6 +157,20 @@ export function StampMenu({ editor, onClose }: { editor: Editor; onClose: () => 
         <button className="boardsharp-panel__close" onClick={onClose} aria-label="Close">×</button>
       </div>
       <div className="boardsharp-panel__body">
+        <div className="boardsharp-group">
+          <div className="boardsharp-group__header">
+            <span>Slides</span>
+          </div>
+          <div className="boardsharp-cat__list">
+            <button
+              className="boardsharp-cat__partner"
+              onClick={() => createSlideFrame(editor)}
+              title="16:9 outline to line up a manual screenshot. Not included in exports."
+            >
+              Slide Frame (16:9)
+            </button>
+          </div>
+        </div>
         {tree.map(item => {
           if (item.kind === 'category') return renderCategory(item.cat)
           const isOpen = openGroups.has(item.group.id)

@@ -6,3 +6,6 @@ dist-ssr
 *.log
 .vite
 .claude
+
+# Licensed Moderat webfonts: local only, never commit (repo is public)
+public/fonts/moderat/

@@ -60,8 +60,18 @@ function readBulletsText(el: HTMLElement | null): string[] {
     .filter(s => s.length > 0)
 }
 
-function faviconUrl(domain: string): string {
-  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`
+// Logos load from our own origin first (see faviconProxy in vite.config.ts) so
+// image exports can embed them. If that endpoint isn't available (e.g. a pure
+// static build), fall back to Google directly: fine on screen, but exports
+// can't embed cross-origin images, so the logo would be blank there.
+type LogoState = 'proxy' | 'direct' | 'none'
+
+function faviconUrl(domain: string, state: LogoState): string | null {
+  if (state === 'none') return null
+  const d = encodeURIComponent(domain)
+  return state === 'proxy'
+    ? `/favicon?domain=${d}`
+    : `https://www.google.com/s2/favicons?domain=${d}&sz=128`
 }
 
 function GeoBackground({ geo, w, h, fill }: { geo: string; w: number; h: number; fill: string }) {
@@ -529,13 +539,12 @@ function StampView({ shape }: { shape: StampShape }) {
   const meta = shape.meta as { headerText?: string; logoUrl?: string }
   const headerText = meta.headerText
   const overrideLogo = meta.logoUrl
-  const isEditable = STAMPS_EDITABLE_CATEGORIES.has(categoryId)
   const isEditing = useValue(
     'stamp-editing',
     () => editor.getEditingShapeId() === shape.id,
     [editor, shape.id],
   )
-  const [logoState, setLogoState] = useState<'favicon' | 'none'>('favicon')
+  const [logoState, setLogoState] = useState<LogoState>('proxy')
   const [overrideFailed, setOverrideFailed] = useState(false)
   const partnerRef = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
@@ -545,12 +554,10 @@ function StampView({ shape }: { shape: StampShape }) {
       ? overrideLogo
       : !domain
         ? null
-        : logoState === 'favicon'
-          ? faviconUrl(domain)
-          : null
+        : faviconUrl(domain, logoState)
 
   useEffect(() => {
-    if (!isEditable || !isEditing || !partnerRef.current) return
+    if (!isEditing || !partnerRef.current) return
     const el = partnerRef.current
     el.focus()
     const range = document.createRange()
@@ -559,10 +566,10 @@ function StampView({ shape }: { shape: StampShape }) {
     const sel = window.getSelection()
     sel?.removeAllRanges()
     sel?.addRange(range)
-  }, [isEditable, isEditing])
+  }, [isEditing])
 
   useEffect(() => {
-    if (!isEditable || !isEditing) return
+    if (!isEditing) return
     flagshipEditRefs.set(shape.id, {
       partner: partnerRef.current,
       bullets: null,
@@ -571,10 +578,10 @@ function StampView({ shape }: { shape: StampShape }) {
     return () => {
       flagshipEditRefs.delete(shape.id)
     }
-  }, [isEditable, isEditing, shape.id])
+  }, [isEditing, shape.id])
 
   const commitPartner = (text: string) => {
-    const clean = text.trim() || partner
+    const clean = text.trim()
     if (clean === partner) return
     editor.updateShapes([{
       id: shape.id,
@@ -638,7 +645,7 @@ function StampView({ shape }: { shape: StampShape }) {
   const contentPadTop = isCylinder ? contentH * 0.18 : 0
   const effectiveInnerH = Math.max(0, innerH - contentPadTop)
 
-  const hasHeader = !!headerText
+  const hasHeader = headerText !== undefined && (headerText !== '' || isEditing)
   const headerCharBudget = Math.max(6, (headerText ?? '').length)
   // When the stamp has a header, the header IS the primary label — size it
   // big like a title. The body ("1P Data") becomes a subtitle.
@@ -716,16 +723,17 @@ function StampView({ shape }: { shape: StampShape }) {
           {hasHeader && (
             <div
               ref={headerRef}
+              className="boardsharp-stamp-text"
+              data-placeholder="Title"
               key={`stamp-header-${isEditing ? 'edit' : 'static'}`}
-              contentEditable={isEditable && isEditing}
+              contentEditable={isEditing}
               suppressContentEditableWarning
               spellCheck={false}
               onPointerDown={stopPointerIfEditing}
               onMouseDown={stopPointerIfEditing}
               onBlur={(e) => {
-                if (!isEditable || !isEditing) return
-                const text = e.currentTarget.textContent?.trim() ?? ''
-                const next = text.length > 0 ? text : headerText
+                if (!isEditing) return
+                const next = e.currentTarget.textContent?.trim() ?? ''
                 if (next === headerText) return
                 editor.updateShapes([{
                   id: shape.id,
@@ -788,7 +796,7 @@ function StampView({ shape }: { shape: StampShape }) {
                   if (overrideLogo && !overrideFailed) {
                     setOverrideFailed(true)
                   } else {
-                    setLogoState('none')
+                    setLogoState(s => (s === 'proxy' ? 'direct' : 'none'))
                   }
                 }}
                 style={{
@@ -804,14 +812,16 @@ function StampView({ shape }: { shape: StampShape }) {
           )}
           <div
             ref={partnerRef}
+            className="boardsharp-stamp-text"
+            data-placeholder="Label"
             key={`stamp-partner-${isEditing ? 'edit' : 'static'}`}
-            contentEditable={isEditable && isEditing}
+            contentEditable={isEditing}
             suppressContentEditableWarning
             spellCheck={false}
             onPointerDown={stopPointerIfEditing}
             onMouseDown={stopPointerIfEditing}
             onBlur={(e) => {
-              if (isEditable && isEditing) {
+              if (isEditing) {
                 commitPartner(e.currentTarget.textContent || '')
               }
             }}
@@ -833,6 +843,7 @@ function StampView({ shape }: { shape: StampShape }) {
               padding: isEditing ? '2px 6px' : 0,
               cursor: isEditing ? 'text' : 'default',
               minWidth: isEditing ? '40%' : undefined,
+              display: !partner && !isEditing ? 'none' : undefined,
             }}
           >
             {partner}
@@ -844,8 +855,6 @@ function StampView({ shape }: { shape: StampShape }) {
   )
 }
 
-const STAMPS_EDITABLE_CATEGORIES = new Set(['permutive', 'digital-properties', 'general'])
-
 function FlagshipStampView({ shape }: { shape: StampShape }) {
   const editor = useEditor()
   const isEditing = useValue(
@@ -856,15 +865,13 @@ function FlagshipStampView({ shape }: { shape: StampShape }) {
 
   const { w, h, partner, domain, fillColor, textColor, geo, categoryId } = shape.props
   const meta = shape.meta as { kind?: string; features?: string[] }
-  const [logoState, setLogoState] = useState<'favicon' | 'none'>('favicon')
+  const [logoState, setLogoState] = useState<LogoState>('proxy')
   const partnerRef = useRef<HTMLDivElement>(null)
   const bulletsRef = useRef<HTMLDivElement>(null)
 
   const logoUrl = !domain
     ? null
-    : logoState === 'favicon'
-      ? faviconUrl(domain)
-      : null
+    : faviconUrl(domain, logoState)
 
   const features = meta.features ?? FLAGSHIP_FEATURES[categoryId] ?? []
 
@@ -894,7 +901,7 @@ function FlagshipStampView({ shape }: { shape: StampShape }) {
   }, [isEditing, shape.id])
 
   const commitPartner = (text: string) => {
-    const clean = text.trim() || partner
+    const clean = text.trim()
     if (clean === partner) return
     editor.updateShapes([{
       id: shape.id,
@@ -1004,7 +1011,7 @@ function FlagshipStampView({ shape }: { shape: StampShape }) {
                   src={logoUrl}
                   alt=""
                   draggable={false}
-                  onError={() => setLogoState('none')}
+                  onError={() => setLogoState(s => (s === 'proxy' ? 'direct' : 'none'))}
                   style={{
                     height: Math.max(0, logoH - h * 0.02),
                     maxWidth: '100%',
@@ -1018,6 +1025,8 @@ function FlagshipStampView({ shape }: { shape: StampShape }) {
             )}
             <div
               ref={partnerRef}
+              className="boardsharp-stamp-text"
+              data-placeholder="Name"
               key={`partner-${isEditing ? 'edit' : 'static'}`}
               contentEditable={isEditing}
               suppressContentEditableWarning
@@ -1042,6 +1051,7 @@ function FlagshipStampView({ shape }: { shape: StampShape }) {
                 padding: isEditing ? '2px 6px' : 0,
                 cursor: isEditing ? 'text' : 'default',
                 minWidth: isEditing ? '40%' : undefined,
+                display: !partner && !isEditing ? 'none' : undefined,
               }}
             >
               {partner}
@@ -1137,16 +1147,17 @@ export class StampShapeUtil extends BaseBoxShapeUtil<StampShape> {
     return <StampView shape={shape} />
   }
 
-  override canEdit(shape: StampShape): boolean {
-    return STAMPS_EDITABLE_CATEGORIES.has(shape.props.categoryId)
+  override canEdit(): boolean {
+    return true
   }
 
   override onEditEnd(shape: StampShape) {
     const refs = flagshipEditRefs.get(shape.id)
     if (!refs) return
 
-    const partnerText = refs.partner?.textContent?.trim() ?? ''
-    const nextPartner = partnerText.length > 0 ? partnerText : shape.props.partner
+    const nextPartner = refs.partner
+      ? (refs.partner.textContent?.trim() ?? '')
+      : shape.props.partner
     const partnerChanged = nextPartner !== shape.props.partner
 
     const kind = (shape.meta as { kind?: string }).kind
@@ -1171,8 +1182,7 @@ export class StampShapeUtil extends BaseBoxShapeUtil<StampShape> {
     let headerChanged = false
     let nextHeader: string | undefined = meta.headerText
     if (refs.header) {
-      const headerText = refs.header.textContent?.trim() ?? ''
-      nextHeader = headerText.length > 0 ? headerText : meta.headerText
+      nextHeader = refs.header.textContent?.trim() ?? ''
       headerChanged = nextHeader !== meta.headerText
     }
 

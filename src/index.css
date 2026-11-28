@@ -364,3 +364,106 @@ html, body, #root {
 }
 
 .boardsharp-export-list button:hover { background: #f9fafb; }
+
+.boardsharp-tool--font {
+  min-width: 44px;
+  padding: 5px 8px;
+}
+
+.boardsharp-toast {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #111827;
+  color: #fff;
+  font-size: 13px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  pointer-events: none;
+  z-index: 1000;
+}
+
+.boardsharp-stamp-text[contenteditable='true']:empty::before {
+  content: attr(data-placeholder);
+  opacity: 0.45;
+}
+
+/* Board background colour (per-board, from document meta) */
+.boardsharp-canvas-wrap .tl-background {
+  background-color: var(--boardsharp-bg, var(--color-background));
+}
+
+.boardsharp-bg { position: relative; }
+
+.boardsharp-bg > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.boardsharp-bg__swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid #d1d5db;
+  display: inline-block;
+}
+
+.boardsharp-bg__popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 1000;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 180px;
+}
+
+.boardsharp-bg__presets {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.boardsharp-topbar .boardsharp-bg__preset {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid #d1d5db;
+}
+
+.boardsharp-topbar .boardsharp-bg__preset:hover { filter: brightness(0.95); }
+
+.boardsharp-topbar .boardsharp-bg__preset.active {
+  outline: 2px solid #3b82f6;
+  outline-offset: 1px;
+}
+
+.boardsharp-bg__custom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4b5563;
+}
+
+.boardsharp-bg__reset { font-size: 12px; }
+
+/* Text fonts: Moderat (tldraw "sans" slot) and DM Sans ("serif" slot).
+   Moderat falls back to DM Sans if its local files are missing.
+   Legacy "draw" / "mono" shapes render in Moderat too. */
+.boardsharp-canvas-wrap .tl-container {
+  --tl-font-sans: 'tldraw_sans', 'tldraw_serif', sans-serif;
+  --tl-font-serif: 'tldraw_serif', sans-serif;
+  --tl-font-draw: 'tldraw_sans', 'tldraw_serif', sans-serif;
+  --tl-font-mono: 'tldraw_sans', 'tldraw_serif', sans-serif;
+}

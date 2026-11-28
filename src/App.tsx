@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { DefaultSizeStyle, Tldraw, useValue, type Editor, type TLComponents } from 'tldraw'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { DefaultFontStyle, DefaultSizeStyle, Tldraw, useValue, type Editor, type TLComponents } from 'tldraw'
 import 'tldraw/tldraw.css'
 
 import {
@@ -10,10 +10,12 @@ import {
 import { BoardManager } from './boards/BoardManager'
 import { StampMenu } from './stamps/StampMenu'
 import { StampShapeUtil } from './stamps/StampShape'
+import { SlideFrameShapeUtil } from './stamps/SlideFrameShape'
+import { BOARD_FONTS, DEFAULT_BOARD_FONT, FONT_ASSET_URLS, type BoardFont } from './canvas/fonts'
 import { useAutosave } from './canvas/useAutosave'
 import { useRightClickPan } from './canvas/useRightClickPan'
 import { useShapeRecognition } from './canvas/useShapeRecognition'
-import { exportPng } from './export/exportImage'
+import { exportPng, exportSlideScreenshot, getBoardBackground } from './export/exportImage'
 
 const HIDDEN: TLComponents = {
   MainMenu: null,
@@ -29,7 +31,7 @@ const HIDDEN: TLComponents = {
   ZoomMenu: null,
 }
 
-const SHAPE_UTILS = [StampShapeUtil]
+const SHAPE_UTILS = [StampShapeUtil, SlideFrameShapeUtil]
 
 type Panel = null | 'boards' | 'stamps' | 'export' | 'share'
 
@@ -177,6 +179,58 @@ function SizeSelector({ editor }: { editor: Editor | null }) {
   )
 }
 
+const FONTS = BOARD_FONTS
+type FontId = BoardFont
+const ASSET_URLS = { fonts: FONT_ASSET_URLS }
+
+function FontSelector({ editor }: { editor: Editor | null }) {
+  const state = useValue(
+    'font-state',
+    () => {
+      if (!editor) return null
+      const toolId = editor.getCurrentToolId()
+      const hasSelection = editor.getSelectedShapeIds().length > 0
+      if (hasSelection) {
+        const shared = editor.getSharedStyles().get(DefaultFontStyle)
+        if (!shared) return toolId === 'text' ? { current: null } : null
+        return { current: shared.type === 'shared' ? (shared.value as FontId) : null }
+      }
+      if (toolId !== 'text') return null
+      return { current: editor.getStyleForNextShape(DefaultFontStyle) as FontId }
+    },
+    [editor],
+  )
+  if (!editor || !state) return null
+
+  const apply = (value: FontId) => {
+    editor.run(() => {
+      editor.setStyleForNextShapes(DefaultFontStyle, value)
+      if (editor.getSelectedShapeIds().length > 0) {
+        editor.setStyleForSelectedShapes(DefaultFontStyle, value)
+      }
+    })
+  }
+
+  return (
+    <div className="boardsharp-toolbar" role="toolbar" aria-label="Font">
+      {FONTS.map(font => (
+        <button
+          key={font.id}
+          type="button"
+          className={`boardsharp-tool boardsharp-tool--font${state.current === font.id ? ' active' : ''}`}
+          style={{ fontFamily: `'tldraw_${font.id}', 'tldraw_serif', sans-serif` }}
+          onClick={() => apply(font.id)}
+          title={`Font: ${font.label}`}
+          aria-label={`Font ${font.label}`}
+          aria-pressed={state.current === font.id}
+        >
+          {font.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function ColorSelector({ editor }: { editor: Editor | null }) {
   const state = useValue(
     'stamp-color-state',
@@ -222,12 +276,87 @@ function ColorSelector({ editor }: { editor: Editor | null }) {
   )
 }
 
+const BG_PRESETS = ['#ffffff', '#f8f9fa', '#fdf6e3', '#eef4ff', '#f0fdf4', '#1f2937']
+
+function BackgroundSelector({ editor }: { editor: Editor | null }) {
+  const [open, setOpen] = useState(false)
+  const bg = useValue('board-bg', () => (editor ? getBoardBackground(editor) : null), [editor])
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener('pointerdown', onDown, true)
+    return () => window.removeEventListener('pointerdown', onDown, true)
+  }, [open])
+
+  if (!editor) return null
+
+  const apply = (color: string | null) => {
+    const meta = { ...editor.getDocumentSettings().meta }
+    if (color) meta.backgroundColor = color
+    else delete meta.backgroundColor
+    editor.updateDocumentSettings({ meta })
+  }
+
+  return (
+    <div className="boardsharp-bg" ref={rootRef}>
+      <button
+        type="button"
+        className={open ? 'active' : ''}
+        onClick={() => setOpen(o => !o)}
+        title="Board background colour"
+      >
+        <span className="boardsharp-bg__swatch" style={{ background: bg ?? '#ffffff' }} />
+        Background
+      </button>
+      {open && (
+        <div className="boardsharp-bg__popover" role="dialog" aria-label="Board background">
+          <div className="boardsharp-bg__presets">
+            {BG_PRESETS.map(c => (
+              <button
+                key={c}
+                type="button"
+                className={`boardsharp-bg__preset${bg === c ? ' active' : ''}`}
+                style={{ background: c }}
+                onClick={() => apply(c)}
+                title={c}
+                aria-label={`Background ${c}`}
+              />
+            ))}
+          </div>
+          <label className="boardsharp-bg__custom">
+            Custom
+            <input
+              type="color"
+              value={bg ?? '#ffffff'}
+              onChange={e => apply(e.currentTarget.value)}
+            />
+          </label>
+          <button type="button" className="boardsharp-bg__reset" onClick={() => apply(null)}>
+            Reset to default
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function App() {
   const [editor, setEditor] = useState<Editor | null>(null)
   const [container, setContainer] = useState<HTMLDivElement | null>(null)
   const [activeBoardId, setActiveId] = useState<string | null>(null)
   const [activeBoardName, setActiveName] = useState<string>('Board')
   const [panel, setPanel] = useState<Panel>(null)
+  const [toast, setToast] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!toast) return
+    const t = window.setTimeout(() => setToast(null), 1800)
+    return () => window.clearTimeout(t)
+  }, [toast])
 
   // Initialise: ensure at least one board exists and pick the active one
   useEffect(() => {
@@ -264,8 +393,15 @@ export default function App() {
         console.warn('Failed to seed empty board', e)
       }
     }
+    // Only Moderat / DM Sans are offered; reset any legacy next-shape font.
+    const nextFont = editor.getStyleForNextShape(DefaultFontStyle)
+    if (!BOARD_FONTS.some(f => f.id === nextFont)) {
+      editor.setStyleForNextShapes(DefaultFontStyle, DEFAULT_BOARD_FONT)
+    }
     editor.setCurrentTool('draw')
   }, [editor, activeBoardId])
+
+  const boardBg = useValue('board-bg-css', () => (editor ? getBoardBackground(editor) : null), [editor])
 
   useAutosave(editor, activeBoardId)
   useRightClickPan(editor, container)
@@ -293,7 +429,22 @@ export default function App() {
     setPanel(null)
   }, [editor])
 
-  // Keyboard shortcuts: P / E / T / Shift+D / Delete
+  const doSlideScreenshot = useCallback(async (mode: 'clipboard' | 'download') => {
+    if (!editor) return
+    setPanel(null)
+    const name = (activeBoardName || 'board').replace(/[^\w.\- ]/g, '_')
+    try {
+      const result = await exportSlideScreenshot(editor, name, mode)
+      if (result === 'empty') setToast('Nothing on screen to capture')
+      else if (result === 'copied') setToast('Slide screenshot copied — paste into Slides')
+      else setToast('Slide screenshot downloaded')
+    } catch (e) {
+      console.warn('Slide screenshot failed', e)
+      setToast('Slide screenshot failed — see console')
+    }
+  }, [editor, activeBoardName])
+
+  // Keyboard shortcuts: P / E / T / Shift+D / Shift+S / Delete
   useEffect(() => {
     if (!editor) return
     const isTyping = (el: EventTarget | null) => {
@@ -311,6 +462,12 @@ export default function App() {
           e.preventDefault()
           editor.duplicateShapes(sel)
         }
+        return
+      }
+      // Shift+S: copy a 16:9 slide screenshot of what's on screen
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        void doSlideScreenshot('clipboard')
         return
       }
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
@@ -348,7 +505,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [editor])
+  }, [editor, doSlideScreenshot])
 
   const doExport = async () => {
     if (!editor) return
@@ -416,8 +573,10 @@ export default function App() {
         </div>
         <Toolbar editor={editor} />
         <SizeSelector editor={editor} />
+        <FontSelector editor={editor} />
         <ColorSelector editor={editor} />
         <div className="boardsharp-topbar__section boardsharp-topbar__section--right">
+          <BackgroundSelector editor={editor} />
           <button
             className={panel === 'boards' ? 'active' : ''}
             onClick={() => setPanel(panel === 'boards' ? null : 'boards')}
@@ -444,11 +603,16 @@ export default function App() {
           </button>
         </div>
       </div>
-      <div className="boardsharp-canvas-wrap" ref={setContainer}>
+      <div
+        className="boardsharp-canvas-wrap"
+        ref={setContainer}
+        style={boardBg ? ({ '--boardsharp-bg': boardBg } as React.CSSProperties) : undefined}
+      >
         <Tldraw
           onMount={(e) => setEditor(e)}
           components={HIDDEN}
           shapeUtils={SHAPE_UTILS}
+          assetUrls={ASSET_URLS}
         />
         <div className="boardsharp-overlay">
           {panel === 'boards' && (
@@ -475,6 +639,12 @@ export default function App() {
               </div>
               <div className="boardsharp-export-list">
                 <button onClick={() => doExport()}>PNG image</button>
+                <button onClick={() => doSlideScreenshot('clipboard')}>
+                  Slide screenshot — copy (Shift+S)
+                </button>
+                <button onClick={() => doSlideScreenshot('download')}>
+                  Slide screenshot — download
+                </button>
               </div>
             </div>
           )}
@@ -497,6 +667,7 @@ export default function App() {
             </div>
           )}
         </div>
+        {toast && <div className="boardsharp-toast" role="status">{toast}</div>}
       </div>
     </div>
   )
